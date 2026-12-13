@@ -74,7 +74,7 @@ Start `./livecam.sh` before you open the page or app. If it was already open, re
 ```bash
 ./livecam.sh --faces ~/Pictures/face.jpg   # use one photo from anywhere
 ./livecam.sh --camera /dev/video2          # pick a different real webcam
-./livecam.sh --width 640 --height 480      # faster on slower computers
+./livecam.sh --width 1280 --height 720     # sharper picture on fast computers
 ./livecam.sh --max-faces 2                 # put the photo on 2 people
 ./livecam.sh --pair                        # start in swap-2-people mode
 ./livecam.sh --keep-eyes --match 0.9       # your real eyes, stronger skin match
@@ -88,6 +88,7 @@ Stop it with `Q` in the preview window or `Ctrl+C` in the terminal.
 ## Features
 
 - **Real-time swap** from your webcam, about 30 fps on a normal laptop
+- **Camera quality** switch: Fast (480p) for older laptops and virtual machines, Sharp (720p) for faster computers
 - **Virtual webcam** on Linux that every browser and app can choose
 - **Shared camera**: other apps keep working while the swap is running
 - **Face library**: add as many photos as you like and switch between them instantly
@@ -180,7 +181,7 @@ Check it worked with `ls /dev/video*`.
 | Camera is blocked | Open the app from `http://localhost:8765` or an `https://` link, not by double-clicking the file. Allow the camera in the browser's site settings. |
 | "Couldn't load the face tracker" | The first load needs internet to download the tracker (about 4 MB) from `cdn.jsdelivr.net` and `storage.googleapis.com`. Check your connection, firewall or VPN and reload. |
 | "No face found" in a photo | Use a clearer, front-facing photo where the face is large and well lit. |
-| Low frame rate | Close other tabs, use Chrome or Edge, and make sure hardware acceleration is on in the browser settings. |
+| Low frame rate | Pick **Fast · 480p** under Camera quality, close other tabs, use Chrome or Edge, and make sure hardware acceleration is on in the browser settings. |
 | No camera found in Kali VM | Pass the webcam through to the VM (see above) and check `ls /dev/video*`. |
 | Port is busy | Run `./run.sh 8800` to use another port. |
 | "Live Face Swap" isn't in the camera list | Start `./livecam.sh` first, then refresh the page or restart the app. Check it exists with `v4l2-ctl --list-devices`. |
@@ -188,7 +189,7 @@ Check it worked with `ls /dev/video*`.
 | "Another app is holding the virtual camera driver" | Close OBS (its virtual camera uses the same driver) or any app using a virtual camera, then run `./livecam.sh` again. |
 | Other apps say the camera is busy | While the swap runs, choose **Original Webcam** in those apps instead of your real webcam. |
 | "No usable face photos found" | Put a clear, front-facing jpg or png in the `faces` folder, or use `--faces /path/to/photo.jpg`. |
-| Virtual webcam is slow | Use `--width 640 --height 480`, and close other heavy apps. |
+| Slow, or the face lags behind your head | Use **Fast · 480p** in the browser app (the default), keep the virtual webcam at its default 640×480, and close other heavy apps. In a virtual machine, give it at least 2 processors. Running the browser app directly on Windows or macOS instead of in a VM is much faster. |
 
 ## Requirements
 

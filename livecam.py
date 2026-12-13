@@ -190,11 +190,12 @@ def color_gains(dst, src, match, prev):
     return g.astype(np.float32)
 
 
-def smooth(cur, prev):
-    if prev is None:
+def smooth(cur, prev, base=0.6):
+    """Light jitter filter. base=1 turns it off (used when frames are slow, so the face never trails)."""
+    if prev is None or base >= 1:
         return cur
     W = float(np.linalg.norm(cur[454, :2] - cur[234, :2])) or 1.0
-    a = min(1.0, 0.45 + float(np.linalg.norm(cur[1, :2] - prev[1, :2])) / W * 12)
+    a = min(1.0, base + float(np.linalg.norm(cur[1, :2] - prev[1, :2])) / W * 20)
     return prev + (cur - prev) * a
 
 
@@ -359,8 +360,8 @@ def parse_args(argv):
     ap.add_argument('--device', default='/dev/video10', help='virtual camera that gets the swap (default: /dev/video10)')
     ap.add_argument('--share-device', default='/dev/video11',
                     help="virtual camera that gets your plain webcam picture; use '' to turn off (default: /dev/video11)")
-    ap.add_argument('--width', type=int, default=1280)
-    ap.add_argument('--height', type=int, default=720)
+    ap.add_argument('--width', type=int, default=640, help='camera width (default 640; use 1280 for a sharper picture on fast computers)')
+    ap.add_argument('--height', type=int, default=480, help='camera height (default 480; use 720 with --width 1280)')
     ap.add_argument('--fps', type=int, default=30)
     ap.add_argument('--max-faces', type=int, default=1, choices=range(1, 5), help='how many people get the photo (1-4)')
     ap.add_argument('--pair', action='store_true', help='start in swap-2-people mode')
@@ -413,7 +414,7 @@ def main(argv=None, tracker_cls=Tracker, sink_cls=VirtualCamera):
 
     st = {'idx': 0, 'pair': args.pair or not faces, 'bypass': False, 'mouth': args.keep_mouth,
           'eyes': args.keep_eyes, 'match': args.match}
-    topo, K, prev, prevG = None, None, [], {}
+    topo, K, prev, prevG, cols, t_last = None, None, [], {}, {}, 0.0
 
     def use_face(i):
         nonlocal topo, K, prevG
@@ -456,9 +457,17 @@ def main(argv=None, tracker_cls=Tracker, sink_cls=VirtualCamera):
 
             found = sorted(tracker.detect_live(frame), key=lambda a: a[1, 0])
             if len(found) != len(prev):
-                prev, prevG = [None] * len(found), {}
-            live = [smooth(f, p) for f, p in zip(found, prev)]
+                prev, prevG, cols = [None] * len(found), {}, {}
+            base = 1.0 if t_frame - t_last > 0.07 else 0.6
+            t_last = t_frame
+            live = [smooth(f, p, base) for f, p in zip(found, prev)]
             prev = live
+
+            def colors(i):
+                # skin colour changes slowly: measure every third frame, reuse in between
+                if i not in cols or n % 3 == 0:
+                    cols[i] = sample_colors(frame, live[i])
+                return cols[i]
 
             out = frame.copy()
             if not st['bypass'] and live:
@@ -468,14 +477,14 @@ def main(argv=None, tracker_cls=Tracker, sink_cls=VirtualCamera):
                 tris = triangles()
                 if st['pair']:
                     if len(live) >= 2:
-                        c0, c1 = sample_colors(frame, live[0]), sample_colors(frame, live[1])
+                        c0, c1 = colors(0), colors(1)
                         for i, (dst, src, cd, cs) in enumerate(((live[0], live[1], c0, c1), (live[1], live[0], c1, c0))):
                             prevG[i] = color_gains(cd, cs, st['match'], prevG.get(i))
                             swap_face(out, frame, src, dst, tris, K, prevG[i], args.strength)
                 else:
                     face = faces[st['idx']]
                     for i, f in enumerate(live[:args.max_faces]):
-                        prevG[i] = color_gains(sample_colors(frame, f), face.cols, st['match'], prevG.get(i))
+                        prevG[i] = color_gains(colors(i), face.cols, st['match'], prevG.get(i))
                         swap_face(out, face.img, face.P, f, tris, K, prevG[i], args.strength)
 
             if not cam.send(cv2.flip(out, 1) if args.mirror else out):
