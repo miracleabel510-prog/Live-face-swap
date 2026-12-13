@@ -90,7 +90,7 @@ Stop it with `Q` in the preview window or `Ctrl+C` in the terminal.
 `live_swap.py` is a second engine that uses an AI face swapper (insightface `inswapper_128`) in a preview window. It keeps the swap on when you tilt or turn your head, and has a face enhancer. It runs on Windows, macOS and Linux and works best with an NVIDIA graphics card.
 
 ```bash
-pip install insightface onnx opencv-python numpy onnxruntime-gpu
+pip install insightface onnx opencv-python numpy onnxruntime-gpu mediapipe
 python live_swap.py
 ```
 
@@ -100,6 +100,7 @@ Use `onnxruntime` instead of `onnxruntime-gpu` on a CPU or Mac, or `onnxruntime-
 - **Faster**: detection, swap and enhancer run in parallel threads, the detector only checks the area around your face, and the half-precision model is used on NVIDIA and DirectML graphics cards.
 - **Face enhancer**: GFPGAN 1.4 on a graphics card, the faster GPEN-256 on CPU, or `--enhancer gpen512` / `codeformer` / `off`.
 - **Photo per angle**: the head angle in each photo in `faces` is measured. When you turn left, right, up or down on camera, the photo taken from that angle is used, and it blends smoothly between photos. Name the photos however you like; the angle is read from the face.
+- **Eye and hair colour**: your eye colour and hair colour change to the ones in the `faces` photos. The hairstyle stays your own: copying a whole hairstyle live isn't possible with this method. Hair colour uses MediaPipe; without it, only the eye colour changes. Use `--no-eye-color` or `--no-hair-color` to keep your own.
 - **Skin tone**: pick one of 10 tones from the [Monk Skin Tone Scale](https://skintone.google) in the colour bar at the bottom of the preview, or use your own samples: put face or skin photos in the `skins` folder and press `U`. The face and neck are recoloured; eyes, hair and background stay as they are.
 
 ```bash
@@ -114,6 +115,8 @@ python live_swap.py --skin my_skin.jpg  # copy the skin tone from a photo
 | `U` | next skin sample from the `skins` folder |
 | `N` | natural skin tone |
 | `-` / `+` | weaker / stronger skin tone |
+| `I` | eye colour from the photos on / off |
+| `H` | hair colour from the photos on / off |
 | `E` | enhancer on / off |
 | `[` / `]` | less / more enhancer strength |
 | `S` | swap on / off |

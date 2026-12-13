@@ -21,9 +21,12 @@ What this version does
   * Skin tone: pick one of 10 tones in the preview (click the colour bar or
     press 1-0), or use your own skin sample photos from the ./skins folder.
     The face and neck are recoloured; eyes, hair and background are not.
+  * Eye and hair colour: your eye colour and hair colour change to the
+    ones in the source photos (hair needs: pip install mediapipe). The
+    hairstyle itself stays yours.
 
 Setup
-  pip install insightface onnx opencv-python numpy onnxruntime-gpu
+  pip install insightface onnx opencv-python numpy onnxruntime-gpu mediapipe
       (use onnxruntime on CPU or Mac, onnxruntime-directml on Windows with AMD/Intel GPUs)
   Put 3-5 photos of the source face in ./faces: front, left 3/4, right 3/4,
   slightly up, slightly down. Models download into ./models on first run;
@@ -58,6 +61,8 @@ KEYS = """Keys (click the preview window first):
   U        next skin sample from the skins folder
   N        natural skin tone (no change)
   - / +    weaker / stronger skin tone
+  I        eye colour from the photos on / off
+  H        hair colour from the photos on / off
   E        enhancer on / off
   [ / ]    less / more enhancer blend
   S        swap on / off
@@ -82,6 +87,9 @@ ENHANCERS = {  # name: (model file, alignment template, input size)
     "gpen512": ("gpen_bfr_512.onnx", "ffhq_512", 512),
     "codeformer": ("codeformer.onnx", "ffhq_512", 512),
 }
+HAIR_MODEL = ("hair_segmenter.tflite", [
+    "https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Hair/resolve/main/hair_segmenter.tflite",
+    "https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite"])
 CODEFORMER_FIDELITY = 0.7  # 0 = sharper, 1 = closer to the input
 
 # 5-point face templates (two eyes, nose tip, two mouth corners) as fractions of the crop.
@@ -102,9 +110,9 @@ def log(*a):
 
 
 # --------------------------------------------------------------------------- models
-def download(filename, urls):
+def download(filename, urls, min_size=1_000_000):
     path = os.path.join(MODEL_DIR, filename)
-    if os.path.isfile(path) and os.path.getsize(path) > 1_000_000:
+    if os.path.isfile(path) and os.path.getsize(path) > min_size:
         return path
     os.makedirs(MODEL_DIR, exist_ok=True)
     tmp = path + ".part"
@@ -368,6 +376,221 @@ def skin_sample(app, path):
     lo, hi = np.percentile(lum, [20, 80])
     keep = px[(lum >= lo) & (lum <= hi)]
     return (keep if len(keep) else px).mean(0)
+
+
+# --------------------------------------------------------------------------- eye + hair colour
+def face_height(kps):
+    """Eye line to mouth line, in pixels (doesn't shrink when the head turns sideways)."""
+    return float(np.linalg.norm((kps[3] + kps[4]) / 2 - (kps[0] + kps[1]) / 2))
+
+
+def shift_color(roi, w_light, w_color, d, y_ref):
+    """Move roi's colour by d = (brightness, Cr, Cb), per pixel scaled by the weights (in place).
+    The colour change is scaled by each pixel's brightness against y_ref (the target's brightness):
+    dark pixels get less colour, as in real life, and never clip to green."""
+    ycc = cv2.cvtColor(roi, cv2.COLOR_BGR2YCrCb).astype(np.float32)
+    ycc[..., 0] += w_light * d[0]
+    wc = w_color * np.clip(ycc[..., 0] / max(float(y_ref), 1.0), 0, 1.2)
+    ycc[..., 1] += wc * d[1]
+    ycc[..., 2] += wc * d[2]
+    roi[:] = cv2.cvtColor(ycc.clip(0, 255).astype(np.uint8), cv2.COLOR_YCrCb2BGR)
+
+
+def mean_ycc(img, w):
+    s = float(w.sum())
+    if s < 1e-6:
+        return None
+    ycc = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb).astype(np.float32)
+    return (ycc * w[..., None]).reshape(-1, 3).sum(0) / s
+
+
+def iris_weights(img, eye, r):
+    """Soft mask of the iris around one eye point: dark pixels in a circle, not the white of the eye,
+    not the eyelid skin. Returns (x0, y0, weights, brightness) or None when the eye is closed or too small."""
+    H, W = img.shape[:2]
+    R = int(math.ceil(r * 1.6))
+    x0, y0 = int(round(eye[0])) - R, int(round(eye[1])) - R
+    if r < 2.5 or x0 < 0 or y0 < 0 or x0 + 2 * R + 1 > W or y0 + 2 * R + 1 > H:
+        return None
+    win = img[y0:y0 + 2 * R + 1, x0:x0 + 2 * R + 1]
+    Y = cv2.cvtColor(win, cv2.COLOR_BGR2YCrCb)[..., 0].astype(np.float32)
+    yy, xx = np.mgrid[-R:R + 1, -R:R + 1].astype(np.float32)
+    ref = float(np.percentile(Y, 70))                    # eyelid skin / white of the eye
+    dark = np.clip(ref - Y, 0, None) * (xx ** 2 + yy ** 2 <= r * r)
+    if dark.sum() < 1e-3:
+        return None
+    cx, cy = (dark * xx).sum() / dark.sum(), (dark * yy).sum() / dark.sum()   # where you are looking
+    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    circle = np.clip((1.25 * r - dist) / max(1.0, 0.25 * r), 0, 1)   # generous: darkness finds the real edge
+    darker = np.clip((0.92 * ref - Y) / (0.25 * ref + 1), 0, 1)
+    w = circle * darker
+    if w.sum() < 1e-3:
+        return None
+    iris_y = float((w * Y).sum() / w.sum())             # tighten: only pixels clearly darker than the eyelid,
+    cut = iris_y + 0.4 * (ref - iris_y)                  # so the eyelid edge isn't tinted
+    w = w * np.clip((cut - Y) / max(4.0, 0.2 * (ref - iris_y)) + 0.5, 0, 1)
+    if w.sum() < 0.3 * math.pi * r * r:                  # too little iris showing: eye closed or turned away
+        return None
+    spread = math.sqrt(float((w * (yy - (w * yy).sum() / w.sum()) ** 2).sum() / w.sum()))
+    if spread < 0.25 * r:                                 # a thin dark line is eyelashes, not an iris
+        return None
+    return x0, y0, w, Y
+
+
+def iris_color(img, kps):
+    """Average iris colour of both eyes (YCrCb), leaving out the pupil; None if not visible."""
+    r = 0.08 * face_height(kps)
+    cols, ws = [], []
+    for eye in kps[:2]:
+        res = iris_weights(img, eye, r)
+        if res is None:
+            continue
+        x0, y0, w, Y = res
+        w = w * np.clip((Y - 25) / 25, 0, 1)                # not the pupil
+        c = mean_ycc(img[y0:y0 + w.shape[0], x0:x0 + w.shape[1]], w)
+        if c is not None:
+            cols.append(c)
+            ws.append(float(w.sum()))
+    return None if not cols else np.average(cols, axis=0, weights=ws)
+
+
+def head_box(kps, size, W, H):
+    c = kps.mean(0)
+    x0, x1 = max(int(c[0] - 1.6 * size), 0), min(int(c[0] + 1.6 * size), W)
+    y0, y1 = max(int(c[1] - 1.9 * size), 0), min(int(c[1] + 1.4 * size), H)
+    return x0, y0, x1, y1
+
+
+class HairSegmenter:
+    """MediaPipe hair segmentation (pip install mediapipe)."""
+
+    def __init__(self):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        path = download(*HAIR_MODEL, min_size=100_000)
+        self.mp = mp
+        self.seg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=BaseOptions(model_asset_path=path), running_mode=vision.RunningMode.IMAGE,
+            output_confidence_masks=True, output_category_mask=False))
+
+    def mask(self, bgr):
+        """0..1 hair confidence for every pixel of bgr."""
+        h, w = bgr.shape[:2]
+        s = min(1.0, 512 / max(h, w))
+        small = cv2.resize(bgr, (max(int(w * s), 1), max(int(h * s), 1)), interpolation=cv2.INTER_AREA) if s < 1 else bgr
+        rgb = np.ascontiguousarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
+        res = self.seg.segment(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb))
+        masks = getattr(res, "confidence_masks", res)
+        m = np.asarray(masks[-1].numpy_view(), np.float32).squeeze()   # last category is hair
+        return cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR) if m.shape != (h, w) else m
+
+
+def hair_color(seg, img, kps, size):
+    """Average hair colour (YCrCb) around a face; None if there's hardly any hair."""
+    H, W = img.shape[:2]
+    x0, y0, x1, y1 = head_box(kps, size, W, H)
+    roi = img[y0:y1, x0:x1]
+    m = seg.mask(roi)
+    sure = m * (m > 0.6)
+    if sure.sum() < 0.01 * m.size:
+        return None
+    return mean_ycc(roi, sure)
+
+
+class EyeColor:
+    """Gives the live eyes the iris colour of the source photos. Pupils, whites and eyelids stay."""
+
+    def __init__(self, target, strength=1.0):
+        self.target, self.strength, self.cur = np.asarray(target, np.float32), strength, {}
+
+    def apply(self, frame, kps, alpha=1.0):
+        r = 0.08 * face_height(kps)
+        for i, eye in enumerate(kps[:2]):
+            res = iris_weights(frame, eye, r)
+            if res is None:
+                continue
+            x0, y0, w, Y = res
+            roi = frame[y0:y0 + w.shape[0], x0:x0 + w.shape[1]]
+            c = mean_ycc(roi, w * np.clip((Y - 25) / 25, 0, 1))
+            if c is None:
+                continue
+            self.cur[i] = c if i not in self.cur else 0.6 * self.cur[i] + 0.4 * c
+            d = (self.target - self.cur[i]) * self.strength
+            d[0] *= 0.7                                    # keep some of the eye's own light and shadow
+            w_color = w * np.clip((Y - 8) / 25, 0, 1) * alpha    # pupils and lashes stay dark
+            w_light = w * np.clip((Y - 20) / 40, 0, 1) * alpha
+            shift_color(roi, w_light, w_color, d, self.target[0])
+
+
+class HairColor:
+    """Gives the live hair the hair colour of the source photos. The hairstyle stays yours."""
+
+    def __init__(self, seg, target, every=2, strength=1.0):
+        self.seg, self.target = seg, np.asarray(target, np.float32)
+        self.every, self.strength = max(1, every), strength
+        self.mask, self.cur, self.n = None, None, 0
+
+    def apply(self, frame, kps, size, alpha=1.0):
+        H, W = frame.shape[:2]
+        x0, y0, x1, y1 = head_box(kps, size, W, H)
+        if x1 - x0 < 16 or y1 - y0 < 16:
+            return
+        roi = frame[y0:y1, x0:x1]
+        self.n += 1
+        if self.mask is None or self.n % self.every == 0:   # in between, reuse the last mask (it moves with the head)
+            self.mask = self.seg.mask(roi)
+        m = self.mask if self.mask.shape == roi.shape[:2] else cv2.resize(self.mask, (x1 - x0, y1 - y0))
+        sure = m * (m > 0.5)
+        if sure.sum() < 0.01 * m.size:
+            return
+        bx, by, bw, bh = cv2.boundingRect((m > 0.02).astype(np.uint8))   # only touch the hair area
+        part, mp = roi[by:by + bh, bx:bx + bw], m[by:by + bh, bx:bx + bw]
+        c = mean_ycc(part, sure[by:by + bh, bx:bx + bw])
+        self.cur = c if self.cur is None else 0.8 * self.cur + 0.2 * c
+        d = (self.target - self.cur) * self.strength
+        d[0] *= 0.9                                        # keep a little of the hair's own shine and shadow
+        w = mp * alpha
+        shift_color(part, w, w, d, self.target[0])
+
+
+def ycc_to_bgr(c):
+    return tuple(int(v) for v in cv2.cvtColor(np.uint8([[np.clip(c, 0, 255)]]), cv2.COLOR_YCrCb2BGR)[0, 0])
+
+
+def setup_feature_colors(app, sources, args):
+    """Measure the eye and hair colour in the source photos. Returns (EyeColor or None, HairColor or None)."""
+    eyes = hair = None
+    if args.eye_color:
+        cols = [(iris_color(img, k), sc) for img, k, sc in sources.photos]
+        cols = [(c, sc) for c, sc in cols if c is not None]
+        if cols:
+            eyes = EyeColor(np.average([c for c, _ in cols], axis=0, weights=[sc for _, sc in cols]))
+            log(f"Eye colour from {len(cols)} photo(s): BGR {ycc_to_bgr(eyes.target)}")
+        else:
+            log("  ! couldn't see the eyes clearly in the photos, so the eye colour stays yours")
+    if args.hair_color:
+        try:
+            seg = HairSegmenter()
+        except ImportError:
+            log("Hair colour needs MediaPipe: pip install mediapipe   (running without it)")
+            seg = None
+        except (SystemExit, Exception) as e:              # model download failed etc.: run without hair colour
+            log(f"  ! hair colour is off: couldn't load the hair model ({e})")
+            seg = None
+        if seg is not None:
+            cols = []
+            for img, k, sc in sources.photos:
+                size = 3.0 * face_height(k)
+                c = hair_color(seg, img, k, size)
+                if c is not None:
+                    cols.append((c, sc))
+            if cols:
+                hair = HairColor(seg, np.average([c for c, _ in cols], axis=0, weights=[sc for _, sc in cols]),
+                                 every=args.hair_every)
+                log(f"Hair colour from {len(cols)} photo(s): BGR {ycc_to_bgr(hair.target)}")
+            else:
+                log("  ! no hair found in the photos, so the hair colour stays yours")
+    return eyes, hair
 
 
 # --------------------------------------------------------------------------- swap + enhance
@@ -645,7 +868,7 @@ def build_source(app, path, pose_match=True):
         files = [path]
     else:
         files = sorted(f for f in glob.glob(os.path.join(path, "*")) if f.lower().endswith(IMAGE_EXT))
-    embs, weights, names, poses = [], [], [], []
+    embs, weights, names, poses, photos = [], [], [], [], []
     for f in files:
         name = os.path.basename(f)
         img = cv2.imread(f)
@@ -664,6 +887,7 @@ def build_source(app, path, pose_match=True):
         weights.append(float(face.det_score))
         names.append(name)
         poses.append(head_pose(face.kps))
+        photos.append((img, np.asarray(face.kps, np.float32), float(face.det_score)))
     if not embs:
         sys.exit(f"No usable face photos in {path}. Add 3-5 clear photos of the face from different angles.")
     E, w = np.array(embs, np.float32), np.array(weights, np.float32)
@@ -678,7 +902,9 @@ def build_source(app, path, pose_match=True):
             E, w = E[keep], w[keep]
             names = [n for n, k in zip(names, keep) if k]
             poses = [p for p, k in zip(poses, keep) if k]
+            photos = [p for p, k in zip(photos, keep) if k]
     src = SourceFaces(names, E, poses, w, pose_match)
+    src.photos = photos
     log(f"Source face from {len(names)} photo(s)" + (", picked by head angle:" if src.pose_match else ":"))
     for n, p in zip(names, poses):
         log(f"    {n:28s} {describe_pose(p):18s} (yaw {p[0]:+.2f}, pitch {p[1]:+.2f})")
@@ -768,6 +994,9 @@ def parse_args(argv):
     ap.add_argument("--skin-dir", default=os.path.join(HERE, "skins"),
                     help="folder of skin sample photos to choose from with U (default: the skins folder)")
     ap.add_argument("--skin-strength", type=float, default=0.8, help="how far to move toward the skin tone, 0 to 1 (default 0.8)")
+    ap.add_argument("--no-eye-color", dest="eye_color", action="store_false", help="keep your own eye colour")
+    ap.add_argument("--no-hair-color", dest="hair_color", action="store_false", help="keep your own hair colour")
+    ap.add_argument("--hair-every", type=int, default=2, help="find the hair every N frames (default 2)")
     ap.add_argument("--no-pose-match", dest="pose_match", action="store_false",
                     help="mix all source photos the same way instead of using the one taken from your head angle")
     ap.add_argument("--cpu", action="store_true", help="don't use the GPU")
@@ -867,6 +1096,7 @@ def main(argv=None):
     sources = build_source(app, args.faces, args.pose_match)
     skin = SkinTone(args.skin_strength)
     load_skins(app, args, skin)
+    eyes, hair = setup_feature_colors(app, sources, args)
 
     swap_file = swapper_path(args, providers)
     swapper = Swapper(swap_file, providers, sources)
@@ -887,7 +1117,8 @@ def main(argv=None):
         enhancer.enhance(dummy, kps.astype(np.float32))
 
     cam = Camera(args.camera, args.width, args.height)
-    state = {"swap": True, "enhance": enhancer is not None, "debug": False}
+    state = {"swap": True, "enhance": enhancer is not None, "debug": False, "eyes": eyes is not None,
+             "hair": hair is not None}
     stop, errors = threading.Event(), []
     q_det, q_swap = queue.Queue(maxsize=1), queue.Queue(maxsize=1)
 
@@ -933,6 +1164,10 @@ def main(argv=None):
                 fake, photo = swapper.swap(frame, track.kps, track.alpha)
                 skin.measure(fake)
                 skin.apply(frame, track.kps, track.size, track.alpha)
+                if hair is not None and state["hair"]:
+                    hair.apply(frame, track.kps, track.size, track.alpha)
+                if eyes is not None and state["eyes"]:
+                    eyes.apply(frame, track.kps, track.alpha)
             put(q_swap, (frame, track, photo))
 
     threads = [threading.Thread(target=guarded(f), daemon=True) for f in (detect_stage, swap_stage)]
@@ -990,6 +1225,8 @@ def main(argv=None):
             enh = (f"{enhancer.name} {enhancer.blend:.0%}" if state["enhance"] else "off") if enhancer else "off"
             face = f"{track.mode}" if track is not None else "looking for a face"
             pic = f" | photo {sources.names[photo]}" if photo is not None and len(sources.names) > 1 else ""
+            feats = [n for n, on in (("eyes", state["eyes"]), ("hair", state["hair"])) if on]
+            pic += f" | {'+'.join(feats)} from photo" if feats else ""
             draw_status(view, f"{fps:4.1f} FPS | swap {'on' if state['swap'] else 'off'}{pic} | enhancer {enh} | {face}")
             boxes = draw_palette(view, skin)
             cv2.imshow(win, view)
@@ -1010,6 +1247,12 @@ def main(argv=None):
             elif key in (ord("-"), ord("_"), ord("+"), ord("=")):
                 step = -0.1 if key in (ord("-"), ord("_")) else 0.1
                 skin.strength = round(min(1.0, max(0.0, skin.strength + step)), 2)
+            elif key in (ord("i"), ord("h")):
+                which, obj = ("eyes", eyes) if key == ord("i") else ("hair", hair)
+                if obj is None:
+                    log(f"No {which} colour from the photos" + (" (pip install mediapipe)" if which == "hair" else ""))
+                else:
+                    state[which] = not state[which]
             elif key == ord("s"):
                 state["swap"] = not state["swap"]
             elif key == ord("d"):
