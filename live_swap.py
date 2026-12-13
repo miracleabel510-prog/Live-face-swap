@@ -1072,7 +1072,7 @@ def load_skins(app, args, skin):
         return
     if want.isdigit() and 1 <= int(want) <= skin.presets:
         skin.index = int(want) - 1
-    elif want.startswith("#") and len(want) == 7:
+    elif want.startswith("#") and len(want) == 7 and all(ch in "0123456789abcdefABCDEF" for ch in want[1:]):
         skin.index = skin.add(want, swatch_to_camera(hex_to_bgr(want)), hex_to_bgr(want))
     elif os.path.isfile(want):
         c = skin_sample(app, want)
