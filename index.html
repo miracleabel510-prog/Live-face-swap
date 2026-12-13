@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Face Swap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0d0f;--panel:#161619;--line:#29292e;--ink:#f3f2ef;--mute:#9b9aa2;--acc:#ff4a3d;--acc2:#ffb3aa}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+h1,h2{margin:0;line-height:1.1}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;height:58px;padding:0 18px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:10px;align-items:center;font-weight:800;font-size:18px;letter-spacing:-.01em}
+.brand svg{width:30px;height:30px}
+.brand b{color:var(--acc);font-weight:800}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);padding:5px 12px;border:1px solid var(--line);border-radius:99px;font-variant-numeric:tabular-nums}
+.live i{width:8px;height:8px;border-radius:50%;background:#55555c}
+.live.on{color:var(--ink)}
+.live.on i{background:var(--acc);box-shadow:0 0 0 4px rgb(255 74 61/.22)}
+</style>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="20" cy="16" r="9.5" fill="#ff4a3d"/><circle cx="12" cy="16" r="9.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+    <span><b>Live</b> Face Swap</span>
+  </div>
+  <div class="live" id="liveBadge"><i></i><span id="fps">Camera off</span></div>
+</header>
+
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-rows:minmax(0,1fr);height:calc(100dvh - 58px)}
+.stage{position:relative;background:radial-gradient(circle at 50% 40%,#232327,#070708 70%);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden}
+.stage>video,.stage>canvas{grid-area:1/1;width:100%;height:100%;object-fit:contain;display:block}
+#out{position:relative;z-index:1}
+.ov{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:20px}
+.card{width:min(440px,100%);text-align:center}
+.card h1{font-size:clamp(30px,4.4vw,46px);font-weight:800;letter-spacing:-.025em;line-height:1.05}
+.card h1 em{font-style:normal;color:var(--acc)}
+.card p{color:#c9c8c4;margin:14px auto 22px;max-width:36ch;font-size:16px}
+.bar{height:4px;border-radius:4px;background:#2b2b30;overflow:hidden;margin:0 auto 10px;max-width:280px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.bar.ind i{width:35%;animation:slide 1.1s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+.bar.done{visibility:hidden}
+#ovText{font-size:13px;color:var(--mute);min-height:20px;margin-bottom:18px}
+#ovText.err{color:var(--acc2)}
+.big{border:0;background:var(--acc);color:#fff;font-weight:800;font-size:17px;padding:15px 30px;border-radius:99px;min-height:52px;transition:transform .12s,opacity .2s}
+.big:disabled{opacity:.35;cursor:default}
+.big:not(:disabled):active{transform:scale(.97)}
+.link{display:block;margin:14px auto 0;background:none;border:0;color:var(--mute);text-decoration:underline;text-underline-offset:3px;min-height:44px}
+.pill{position:absolute;z-index:2;top:14px;left:14px;background:rgb(10 10 12/.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:7px 13px;border-radius:99px;font-size:13px;font-weight:700}
+.recp{left:auto;right:14px;color:#fff;background:var(--acc);font-variant-numeric:tabular-nums}
+.sbar{position:absolute;z-index:2;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:8px;padding:7px;background:rgb(16 16 18/.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:99px;border:1px solid rgb(255 255 255/.08)}
+.ic{width:46px;height:46px;border-radius:50%;border:0;background:rgb(255 255 255/.09);display:grid;place-items:center;color:#fff}
+.ic:hover{background:rgb(255 255 255/.16)}
+.ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic.rec svg{fill:var(--acc);stroke:none}
+.ic.rec.on{background:var(--acc)}
+.ic.rec.on svg{fill:#fff}
+.toast{position:absolute;z-index:4;left:50%;bottom:86px;transform:translate(-50%,10px);background:#f3f2ef;color:#111;font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:calc(100% - 32px);text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.exit{position:fixed;z-index:5;top:14px;right:14px;border:0;border-radius:99px;padding:10px 16px;background:rgb(16 16 18/.8);color:#fff;font-weight:700;display:none;transition:opacity .3s}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto}.stage{height:min(74dvh,680px)}}
+body.stream .top,body.stream .panel,body.stream .sbar,body.stream .pill{display:none!important}
+body.stream .app{grid-template-columns:minmax(0,1fr);height:100dvh}
+body.stream .stage{height:100dvh;background:#000}
+body.stream .exit{display:block;opacity:0}
+body.stream.wake .exit{opacity:1}
+</style>
+<main class="app">
+  <section class="stage" id="stage">
+    <video id="vid" playsinline muted autoplay></video>
+    <canvas id="out" hidden></canvas>
+    <div class="pill" id="status" hidden></div>
+    <div class="pill recp" id="recPill" hidden>REC 0:00</div>
+    <div class="ov" id="ov">
+      <div class="card">
+        <h1>Wear any face, <em>live</em></h1>
+        <p>Add a photo, start your camera, and that face follows yours in real time as you blink, talk and turn.</p>
+        <div class="bar ind" id="bar"><i id="prog"></i></div>
+        <div id="ovText">Loading the face tracker…</div>
+        <button class="big" id="startBtn" disabled>Start camera</button>
+        <button class="link" id="fileBtn">Use a video file instead</button>
+      </div>
+    </div>
+    <div class="sbar" id="sbar" hidden>
+      <button class="ic" id="flipBtn" aria-label="Switch camera" title="Switch camera"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg></button>
+      <button class="ic" id="snapBtn" aria-label="Take a snapshot" title="Snapshot"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+      <button class="ic rec" id="recBtn" aria-label="Start recording" title="Record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg></button>
+      <button class="ic" id="viewBtn" aria-label="Stream view" title="Stream view (hides controls)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </section>
+
+  <style>
+  .panel{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel);padding:4px 20px 28px}
+  .panel section{padding:18px 0;border-bottom:1px solid var(--line)}
+  .panel section:last-of-type{border-bottom:0}
+  .panel h2{font-size:15px;font-weight:800;margin-bottom:12px}
+  .hint{color:var(--mute);font-size:13px;margin:10px 0 0}
+  .faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:10px}
+  .face{position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#222226;outline:2.5px solid transparent;outline-offset:2px}
+  .face.on{outline-color:var(--acc)}
+  .face .pick{display:block;width:100%;height:100%;padding:0;border:0;background:none}
+  .face img{width:100%;height:100%;object-fit:cover;display:block}
+  .face .del{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgb(0 0 0/.62);color:#fff;font-size:16px;line-height:26px;padding:0}
+  .add{aspect-ratio:1;border-radius:14px;border:1.5px dashed #47474e;background:transparent;color:var(--mute);font-size:12px;font-weight:700;display:grid;place-content:center;gap:2px;line-height:1.2}
+  .add b{font-size:24px;font-weight:500;color:var(--ink);line-height:1}
+  .add:hover{border-color:var(--acc);color:var(--ink)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;background:#0d0d0f;border:1px solid var(--line);border-radius:13px;padding:4px;gap:4px}
+  .seg button{border:0;background:transparent;padding:8px;border-radius:9px;font-weight:700;color:var(--mute);min-height:44px}
+  .seg button[aria-pressed=true]{background:var(--ink);color:#111}
+  .rng{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:4px 0 12px}
+  .rng label{font-weight:700}
+  .rng output{color:var(--mute);font-variant-numeric:tabular-nums;font-size:14px}
+  .rng small{grid-column:1/-1;color:var(--mute);font-size:13px}
+  .rng input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:30px;margin:0}
+  .sw{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:48px;cursor:pointer}
+  .sw span{font-weight:700}
+  .sw small{display:block;color:var(--mute);font-size:13px;font-weight:500}
+  .sw input{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;border-radius:99px;background:#3a3a41;position:relative;margin:0;transition:background .15s}
+  .sw input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .15s}
+  .sw input:checked{background:var(--acc)}
+  .sw input:checked::after{transform:translateX(18px)}
+  .sw.off{opacity:.4;pointer-events:none}
+  details{margin-top:4px}
+  summary{font-weight:700;cursor:pointer;min-height:40px;display:flex;align-items:center}
+  details ol{margin:6px 0 0;padding-left:20px;color:#cfcec9}
+  details li{margin:6px 0}
+  .fine{color:var(--mute);font-size:13px;margin:18px 0 0}
+  @media(max-width:860px){.panel{border-left:0;border-top:1px solid var(--line)}}
+  </style>
+  <aside class="panel">
+    <section>
+      <h2>Face library</h2>
+      <div class="faces" id="faces"></div>
+      <p class="hint">A clear, front-facing photo with even light works best. Photos stay on this device.</p>
+    </section>
+
+    <section>
+      <h2>Mode</h2>
+      <div class="seg" id="modeSeg">
+        <button data-mode="photo" aria-pressed="true">Photo on me</button>
+        <button data-mode="pair" aria-pressed="false">Swap 2 people</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Look</h2>
+      <div class="rng"><label for="feather">Edge blend</label><output id="featherV"></output><input type="range" id="feather" min="0.02" max="0.3" step="0.01"></div>
+      <div class="rng"><label for="match">Skin match</label><output id="matchV"></output><input type="range" id="match" min="0" max="1" step="0.05"><small>Matches the photo's tone and lighting to your face.</small></div>
+      <div class="rng"><label for="strength">Strength</label><output id="strengthV"></output><input type="range" id="strength" min="0" max="1" step="0.05"></div>
+      <label class="sw"><span>Keep my mouth<small>Shows your real teeth and tongue when you talk</small></span><input type="checkbox" id="keepMouth"></label>
+      <label class="sw"><span>Keep my eyes<small>Your real eyes and gaze show through</small></span><input type="checkbox" id="keepEyes"></label>
+      <label class="sw" id="allRow"><span>Every face in view<small>Puts the photo on up to 4 people</small></span><input type="checkbox" id="all"></label>
+      <label class="sw"><span>Mirror</span><input type="checkbox" id="mirror"></label>
+      <label class="sw"><span>Show tracking mesh</span><input type="checkbox" id="mesh"></label>
+    </section>
+
+    <section>
+      <h2>Use it in calls and streams</h2>
+      <details>
+        <summary>Zoom, Meet, Teams, Discord, OBS</summary>
+        <ol>
+          <li>Open this page on a computer and start the swap.</li>
+          <li>Tap the stream view button (the four corners) to hide the controls.</li>
+          <li>In OBS, add a Window Capture of this browser window, then click Start Virtual Camera.</li>
+          <li>In your call app, choose "OBS Virtual Camera" as the camera.</li>
+        </ol>
+      </details>
+      <p class="fine">Everything runs in your browser; no photo or video is uploaded. Only use faces of people who have agreed to it, and don't use a swap to pass yourself off as someone else.</p>
+    </section>
+  </aside>
+</main>
+<button class="exit" id="exitBtn">Exit stream view</button>
+<input type="file" id="photoIn" accept="image/*" multiple hidden>
+<input type="file" id="videoIn" accept="video/*" hidden>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const N = 468;
+const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const MOUTH = [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95];
+const EYE_R = [33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7];
+const EYE_L = [263,466,388,387,386,385,384,398,362,382,381,380,374,373,390,249];
+const CDN = v => 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + v;
+const LIBS = [['0.10.14', '/vision_bundle.mjs'], ['0.10.14', ''], ['0.10.3', '']];
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+/* ---------- settings ---------- */
+const S = {mode:'photo', feather:.14, match:.8, strength:1, keepMouth:true, keepEyes:false, all:false, mirror:true, mesh:false, facing:'user'};
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+const saved = store.get('fsl.settings', {});
+if (saved && typeof saved === 'object') for (const k in saved) if (k in S && typeof saved[k] === typeof S[k]) S[k] = saved[k];
+const saveS = () => store.set('fsl.settings', S);
+
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 4000); }
+function setLoad(text, frac, err) {
+  const o = $('ovText'); o.textContent = text; o.classList.toggle('err', !!err);
+  const b = $('bar'); b.classList.toggle('ind', frac == null && !err); b.classList.toggle('done', frac === 1 || !!err);
+  $('prog').style.width = frac == null ? '' : Math.round(frac * 100) + '%';
+}
+
+/* ---------- WebGL ---------- */
+const cv = $('out');
+const gl = cv.getContext('webgl', {preserveDrawingBuffer:true, alpha:false, depth:true, antialias:true});
+if (!gl) { setLoad("This browser can't run WebGL, which the swap needs. Try Chrome, Edge, Firefox or Safari.", null, true); throw new Error('no webgl'); }
+
+function program(vs, fs, attrs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p, sh);
+  }
+  attrs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const pQ = program(
+  'attribute vec2 p;varying vec2 v;uniform float m;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);if(m>.5)v.x=1.-v.x;gl_Position=vec4(p,0.,1.);}',
+  'precision mediump float;varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=vec4(texture2D(t,v).rgb,1.);}',
+  ['p']);
+const pF = program(
+  'attribute vec3 a;attribute vec2 u;attribute float k;attribute vec3 g;uniform float m;varying vec2 vu;varying float vk;varying vec3 vg;' +
+  'void main(){float x=a.x*2.-1.;if(m>.5)x=-x;gl_Position=vec4(x,1.-a.y*2.,clamp(a.z*2.5,-.99,.99),1.);vu=u;vk=k;vg=g;}',
+  'precision mediump float;varying vec2 vu;varying float vk;varying vec3 vg;uniform sampler2D t;uniform float o;uniform vec4 lc;' +
+  'void main(){if(lc.a>0.){gl_FragColor=lc;return;}vec3 c=texture2D(t,vu).rgb*vg;gl_FragColor=vec4(clamp(c,0.,1.),vk*o);}',
+  ['a', 'u', 'k', 'g']);
+const U = {
+  qm: gl.getUniformLocation(pQ, 'm'), qt: gl.getUniformLocation(pQ, 't'),
+  fm: gl.getUniformLocation(pF, 'm'), ft: gl.getUniformLocation(pF, 't'), fo: gl.getUniformLocation(pF, 'o'), lc: gl.getUniformLocation(pF, 'lc')
+};
+const buf = () => gl.createBuffer();
+const bQuad = buf(), bPos = buf(), bUV = buf(), bK = buf(), bG = buf(), bIdx = buf(), bEdge = buf();
+gl.bindBuffer(gl.ARRAY_BUFFER, bQuad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, bK); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(N).fill(1), gl.STATIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, bUV); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(N * 2), gl.DYNAMIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, bG); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(N * 3).fill(1), gl.DYNAMIC_DRAW);
+function texture() {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return t;
+}
+const tVid = texture(), tSrc = texture();
+function attr(loc, b, size, data) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  if (data) gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+}
+
+/* ---------- geometry ---------- */
+function delaunay(P, n) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const X = new Float64Array(n + 3), Y = new Float64Array(n + 3);
+  for (let i = 0; i < n; i++) {
+    const x = X[i] = P[2 * i], y = Y[i] = P[2 * i + 1];
+    if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y;
+  }
+  const d = Math.max(x1 - x0, y1 - y0, 1) * 20, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  X[n] = mx - d; Y[n] = my - d; X[n + 1] = mx + d; Y[n + 1] = my - d; X[n + 2] = mx; Y[n + 2] = my + d;
+  const circ = (a, b, c) => {
+    const ax = X[a], ay = Y[a], bx = X[b], by = Y[b], cx = X[c], cy = Y[c];
+    const D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if (Math.abs(D) < 1e-12) return [a, b, c, 0, 0, Infinity];
+    const a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+    const ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / D;
+    const uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / D;
+    return [a, b, c, ux, uy, (ax - ux) ** 2 + (ay - uy) ** 2];
+  };
+  let T = [circ(n, n + 1, n + 2)];
+  for (let i = 0; i < n; i++) {
+    const px = X[i], py = Y[i], keep = [], E = new Map();
+    for (const t of T) {
+      if ((px - t[3]) ** 2 + (py - t[4]) ** 2 < t[5]) {
+        for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) {
+          const key = a < b ? a * 4096 + b : b * 4096 + a;
+          E.set(key, E.has(key) ? null : [a, b]);
+        }
+      } else keep.push(t);
+    }
+    for (const e of E.values()) if (e) keep.push(circ(e[0], e[1], i));
+    T = keep;
+  }
+  return T.filter(t => t[0] < n && t[1] < n && t[2] < n).map(t => [t[0], t[1], t[2]]);
+}
+function pip(x, y, P, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = P[2 * ring[i]], yi = P[2 * ring[i] + 1], xj = P[2 * ring[j]], yj = P[2 * ring[j] + 1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function area(P, ring) {
+  let s = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += P[2 * ring[j]] * P[2 * ring[i] + 1] - P[2 * ring[i]] * P[2 * ring[j] + 1];
+  return Math.abs(s / 2);
+}
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+  let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+let topo = null, idxCount = 0, edgeCount = 0;
+function buildTopo(P) {
+  const T = delaunay(P, N);
+  const W = Math.hypot(P[2 * 454] - P[2 * 234], P[2 * 454 + 1] - P[2 * 234 + 1]) || 1;
+  const sets = [[new Set(MOUTH), MOUTH], [new Set(EYE_R), EYE_R], [new Set(EYE_L), EYE_L]];
+  const open = sets.map(([, r]) => area(P, r) > W * W * 0.002);
+  const base = [], mouth = [], eyes = [], E = new Set();
+  for (const t of T) {
+    const cx = (P[2 * t[0]] + P[2 * t[1]] + P[2 * t[2]]) / 3, cy = (P[2 * t[0] + 1] + P[2 * t[1] + 1] + P[2 * t[2] + 1]) / 3;
+    if (!pip(cx, cy, P, OVAL)) continue;
+    const hole = s => t.every(i => sets[s][0].has(i)) && (!open[s] || pip(cx, cy, P, sets[s][1]));
+    if (hole(0)) mouth.push(...t);
+    else if (hole(1) || hole(2)) eyes.push(...t);
+    else base.push(...t);
+    for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) E.add(a < b ? a * 4096 + b : b * 4096 + a);
+  }
+  const edges = []; for (const e of E) edges.push(e >> 12, e & 4095);
+  topo = {P: Float32Array.from(P.subarray ? P.subarray(0, 2 * N) : P.slice(0, 2 * N)), W, base, mouth, eyes};
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bEdge); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(edges), gl.STATIC_DRAW);
+  edgeCount = edges.length;
+  uploadIndex(); computeAlpha();
+}
+function uploadIndex() {
+  if (!topo) return;
+  const a = topo.base.concat(S.keepMouth ? [] : topo.mouth, S.keepEyes ? [] : topo.eyes);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(a), gl.STATIC_DRAW);
+  idxCount = a.length;
+}
+function computeAlpha() {
+  if (!topo) return;
+  const P = topo.P, f = Math.max(0.01, S.feather), K = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    let d = Infinity;
+    for (let a = 0, b = OVAL.length - 1; a < OVAL.length; b = a++)
+      d = Math.min(d, segDist(P[2 * i], P[2 * i + 1], P[2 * OVAL[a]], P[2 * OVAL[a] + 1], P[2 * OVAL[b]], P[2 * OVAL[b] + 1]));
+    const s = Math.min(1, d / topo.W / f);
+    K[i] = s * s * (3 - 2 * s);
+  }
+  for (const i of OVAL) K[i] = 0;
+  gl.bindBuffer(gl.ARRAY_BUFFER, bK); gl.bufferData(gl.ARRAY_BUFFER, K, gl.STATIC_DRAW);
+}
+
+/* ---------- colour sampling (blurred, face-relative) ---------- */
+const SS = 32, c1 = document.createElement('canvas'), c2 = document.createElement('canvas');
+c1.width = c1.height = 128; c2.width = c2.height = SS;
+const x1 = c1.getContext('2d'), x2 = c2.getContext('2d', {willReadFrequently:true});
+x1.imageSmoothingQuality = x2.imageSmoothingQuality = 'high';
+const blurF = new Float32Array(SS * SS * 3);
+function sampleColors(img, iw, ih, P, out) {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (let i = 0; i < N; i++) { const x = P[2 * i], y = P[2 * i + 1]; if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; }
+  const pw = (c - a) * 0.15, ph = (d - b) * 0.15;
+  a = Math.max(0, Math.min(iw - 2, a - pw)); b = Math.max(0, Math.min(ih - 2, b - ph));
+  c = Math.min(iw, Math.max(a + 2, c + pw)); d = Math.min(ih, Math.max(b + 2, d + ph));
+  const bw = c - a, bh = d - b;
+  x1.drawImage(img, a, b, bw, bh, 0, 0, 128, 128);
+  x2.drawImage(c1, 0, 0, SS, SS);
+  const D = x2.getImageData(0, 0, SS, SS).data;
+  for (let y = 0; y < SS; y++) for (let x = 0; x < SS; x++) {
+    let r = 0, g = 0, bl = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      const yy = y + dy; if (yy < 0 || yy >= SS) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx; if (xx < 0 || xx >= SS) continue;
+        const o = (yy * SS + xx) * 4; r += D[o]; g += D[o + 1]; bl += D[o + 2]; n++;
+      }
+    }
+    const o = (y * SS + x) * 3; blurF[o] = r / n; blurF[o + 1] = g / n; blurF[o + 2] = bl / n;
+  }
+  out = out || new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    let u = (P[2 * i] - a) / bw * SS - 0.5, v = (P[2 * i + 1] - b) / bh * SS - 0.5;
+    u = u < 0 ? 0 : u > SS - 1.001 ? SS - 1.001 : u; v = v < 0 ? 0 : v > SS - 1.001 ? SS - 1.001 : v;
+    const ix = u | 0, iy = v | 0, fx = u - ix, fy = v - iy;
+    const o00 = (iy * SS + ix) * 3, o10 = o00 + 3, o01 = o00 + SS * 3, o11 = o01 + 3;
+    for (let ch = 0; ch < 3; ch++) {
+      const top = blurF[o00 + ch] * (1 - fx) + blurF[o10 + ch] * fx, bot = blurF[o01 + ch] * (1 - fx) + blurF[o11 + ch] * fx;
+      out[3 * i + ch] = (top * (1 - fy) + bot * fy) / 255;
+    }
+  }
+  return out;
+}
+
+/* ---------- face tracker ---------- */
+let lm = null, busy = 0, opQ = Promise.resolve();
+const wantFaces = () => S.mode === 'pair' ? 2 : S.all ? 4 : 1;
+function op(fn) { busy++; const p = opQ.then(fn).finally(() => busy--); opQ = p.catch(() => {}); return p; }
+async function fetchBytes(url, on) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('model download failed (' + r.status + ')');
+  const tot = +r.headers.get('content-length') || 0;
+  if (!r.body || !r.body.getReader) { const b = new Uint8Array(await r.arrayBuffer()); on(b.length, b.length); return b; }
+  const rd = r.body.getReader(), parts = []; let got = 0;
+  for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; on(got, tot); }
+  const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+const mb = n => (n / 1048576).toFixed(1);
+const ready = (async () => {
+  let api = null, ver = '';
+  for (const [v, file] of LIBS) {
+    try { const m = await import(CDN(v) + file); api = m.FaceLandmarker ? m : m.default; if (api && api.FaceLandmarker) { ver = v; break; } api = null; }
+    catch (e) { console.warn('tasks-vision load failed', v + file, e); }
+  }
+  if (!api) throw new Error('lib');
+  setLoad('Downloading the face model…', 0);
+  const model = await fetchBytes(MODEL, (got, tot) => setLoad('Downloading the face model · ' + mb(got) + (tot ? ' of ' + mb(tot) : '') + ' MB', tot ? got / tot : null));
+  setLoad('Starting the tracker…', null);
+  const files = await api.FilesetResolver.forVisionTasks(CDN(ver) + '/wasm');
+  const opts = d => ({baseOptions:{modelAssetBuffer:model.slice(), delegate:d}, runningMode:'VIDEO', numFaces:wantFaces(),
+    minFaceDetectionConfidence:.5, minFacePresenceConfidence:.5, minTrackingConfidence:.5});
+  try { lm = await api.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+  catch (e) { console.warn('GPU delegate failed, using CPU', e); lm = await api.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+})();
+ready.then(() => {
+  setLoad(window.isSecureContext ? 'Ready.' : 'Ready, but this page is on plain http, so browsers will block the camera. Open it from an https:// address or straight from your files.', 1, !window.isSecureContext);
+  $('startBtn').disabled = false;
+}, e => {
+  console.error(e);
+  setLoad("Couldn't load the face tracker. Check your internet connection and reload the page.", null, true);
+});
+function detectStill(c) {
+  return op(async () => {
+    await lm.setOptions({runningMode:'IMAGE', numFaces:4});
+    try { return (lm.detect(c).faceLandmarks || []); }
+    finally { await lm.setOptions({runningMode:'VIDEO', numFaces:wantFaces()}); }
+  });
+}
+function applyFaces() {
+  prev = []; prevG = [];
+  if (lm) op(() => lm.setOptions({numFaces:wantFaces()})).catch(e => console.warn(e));
+}
+
+/* ---------- face library ---------- */
+let lib = store.get('fsl.lib', []); if (!Array.isArray(lib)) lib = [];
+lib = lib.filter(f => f && typeof f.id === 'string' && typeof f.url === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(f.url) && Array.isArray(f.pts) && f.pts.length === 2 * N);
+let sel = store.get('fsl.sel', null), src = null;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+function saveLib() { if (!store.set('fsl.lib', lib)) toast("Your browser's storage is full, so this face won't be kept after you close the page."); }
+function renderLib() {
+  $('faces').innerHTML = lib.map((f, i) =>
+    `<div class="face${f.id === sel ? ' on' : ''}"><button class="pick" data-id="${esc(f.id)}" aria-label="Use face ${i + 1}" aria-pressed="${f.id === sel}"><img src="${esc(f.url)}" alt=""></button>` +
+    `<button class="del" data-del="${esc(f.id)}" aria-label="Remove face ${i + 1}">×</button></div>`).join('') +
+    `<button class="add" id="addBtn"><b>+</b>Add photo</button>`;
+}
+const loadImg = url => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('image')); im.src = url; });
+async function select(id) {
+  const f = lib.find(x => x.id === id); if (!f) return;
+  sel = id; store.set('fsl.sel', id); renderLib();
+  const img = await loadImg(f.url);
+  const P = Float32Array.from(f.pts), w = img.naturalWidth, h = img.naturalHeight;
+  gl.bindTexture(gl.TEXTURE_2D, tSrc);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  const uv = new Float32Array(N * 2); for (let i = 0; i < N; i++) { uv[2 * i] = P[2 * i] / w; uv[2 * i + 1] = P[2 * i + 1] / h; }
+  buildTopo(P);
+  src = {uv, col: sampleColors(img, w, h, P)};
+  prevG = [];
+}
+async function addPhotos(files) {
+  if (!files.length) return;
+  toast(lm ? 'Finding the face…' : 'Finding the face once the tracker has loaded…');
+  try { await ready; } catch (e) { toast("The face tracker didn't load, so photos can't be added yet."); return; }
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImg(url);
+      const s = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const found = await detectStill(c);
+      if (!found.length) { toast('No face found in ' + file.name + '. Try a clearer, front-facing photo.'); continue; }
+      let best = null, bw = -1;
+      for (const L of found) { let a = 1, b = 0; for (let i = 0; i < N; i++) { a = Math.min(a, L[i].x); b = Math.max(b, L[i].x); } if (b - a > bw) { bw = b - a; best = L; } }
+      let a = Infinity, b = Infinity, cc = -Infinity, d = -Infinity;
+      for (let i = 0; i < N; i++) { const x = best[i].x * c.width, y = best[i].y * c.height; a = Math.min(a, x); b = Math.min(b, y); cc = Math.max(cc, x); d = Math.max(d, y); }
+      const pw = (cc - a) * 0.22, ph = (d - b) * 0.22;
+      a = Math.max(0, a - pw); b = Math.max(0, b - ph); cc = Math.min(c.width, cc + pw); d = Math.min(c.height, d + ph);
+      const k = Math.min(1, 512 / Math.max(cc - a, d - b));
+      const crop = document.createElement('canvas'); crop.width = Math.max(8, Math.round((cc - a) * k)); crop.height = Math.max(8, Math.round((d - b) * k));
+      crop.getContext('2d').drawImage(c, a, b, cc - a, d - b, 0, 0, crop.width, crop.height);
+      const pts = [];
+      for (let i = 0; i < N; i++) pts.push(Math.round((best[i].x * c.width - a) * k * 10) / 10, Math.round((best[i].y * c.height - b) * k * 10) / 10);
+      const item = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), url: crop.toDataURL('image/jpeg', 0.9), pts};
+      lib.push(item); saveLib(); await select(item.id);
+      toast('Face added');
+    } catch (e) { console.error(e); toast("Couldn't read " + file.name + '.'); }
+    finally { URL.revokeObjectURL(url); }
+  }
+}
+function removeFace(id) {
+  lib = lib.filter(f => f.id !== id); saveLib();
+  if (sel === id) { sel = null; src = null; store.set('fsl.sel', null); }
+  renderLib();
+}
+
+/* ---------- camera / video ---------- */
+const vid = $('vid');
+let stream = null, running = false;
+function stopStream() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+async function startCamera() {
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setLoad('The camera only works on a secure page. Open this from an https:// address or straight from your files.', null, true); return;
+  }
+  stopStream();
+  try {
+    const tall = innerHeight > innerWidth && matchMedia('(pointer:coarse)').matches;
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing, width:{ideal:tall ? 720 : 1280}, height:{ideal:tall ? 1280 : 720}}, audio:false});
+  } catch (e) {
+    const msg = e.name === 'NotAllowedError' ? "Camera permission was blocked. Allow it in your browser's site settings, then try again."
+      : e.name === 'NotFoundError' ? 'No camera was found. You can use a video file instead.' : "Couldn't open the camera (" + e.message + ').';
+    if (running) toast(msg); else setLoad(msg, null, true);
+    return;
+  }
+  vid.removeAttribute('src'); vid.srcObject = stream;
+  try { await vid.play(); } catch (e) {}
+  setMirror(S.facing === 'user');
+  go();
+  navigator.mediaDevices.enumerateDevices().then(d => { $('flipBtn').hidden = d.filter(x => x.kind === 'videoinput').length < 2; }).catch(() => {});
+}
+function useVideo(file) {
+  stopStream(); vid.srcObject = null;
+  vid.src = URL.createObjectURL(file); vid.loop = true; vid.muted = true;
+  vid.play().catch(() => {});
+  setMirror(false); $('flipBtn').hidden = true;
+  go();
+}
+function go() {
+  running = true; lastT = -1; prev = []; prevG = [];
+  $('ov').hidden = true; $('sbar').hidden = false; $('liveBadge').classList.add('on'); $('fps').textContent = 'Live';
+}
+function setMirror(v) { S.mirror = v; $('mirror').checked = v; saveS(); }
+
+/* ---------- render loop ---------- */
+let lastT = -1, ts = 0, prev = [], prevG = [], prevCount = 0, frames = 0, fpsT = performance.now(), noFace = 0, statusMsg = '';
+const gainBuf = new Float32Array(N * 3), uvTmp = new Float32Array(N * 2);
+function smooth(f, k, vw, vh) {
+  const n = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { n[3 * i] = f[i].x; n[3 * i + 1] = f[i].y; n[3 * i + 2] = f[i].z; }
+  const p = prev[k];
+  if (p) {
+    const W = Math.hypot(n[3 * 454] - n[3 * 234], n[3 * 454 + 1] - n[3 * 234 + 1]) || 0.1;
+    const d = Math.hypot(n[3] - p[3], n[4] - p[4]) / W;
+    const a = Math.min(1, 0.45 + d * 12);
+    for (let j = 0; j < N * 3; j++) n[j] = p[j] + (n[j] - p[j]) * a;
+  }
+  prev[k] = n;
+  const px = new Float32Array(N * 2);
+  for (let i = 0; i < N; i++) { px[2 * i] = n[3 * i] * vw; px[2 * i + 1] = n[3 * i + 1] * vh; }
+  return {n, px};
+}
+function gain(dst, srcCol, k) {
+  const p = prevG[k], s = S.match;
+  for (let i = 0; i < N * 3; i++) {
+    let r = (dst[i] + 0.03) / (srcCol[i] + 0.03);
+    r = r < 0.4 ? 0.4 : r > 2.2 ? 2.2 : r;
+    r = 1 + (r - 1) * s;
+    if (p) r = p[i] + (r - p[i]) * 0.35;
+    gainBuf[i] = r;
+  }
+  prevG[k] = Float32Array.from(gainBuf);
+  return gainBuf;
+}
+function uvFrom(n) { for (let i = 0; i < N; i++) { uvTmp[2 * i] = n[3 * i]; uvTmp[2 * i + 1] = n[3 * i + 1]; } return uvTmp; }
+function drawFace(tex, uv, n, g) {
+  gl.useProgram(pF);
+  gl.uniform1f(U.fm, S.mirror ? 1 : 0); gl.uniform1f(U.fo, S.strength); gl.uniform4f(U.lc, 0, 0, 0, 0); gl.uniform1i(U.ft, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.clear(gl.DEPTH_BUFFER_BIT);
+  attr(0, bPos, 3, n); attr(1, bUV, 2, uv); attr(2, bK, 1, null); attr(3, bG, 3, g);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
+  gl.drawElements(gl.TRIANGLES, idxCount, gl.UNSIGNED_SHORT, 0);
+}
+function drawMesh(n) {
+  gl.useProgram(pF);
+  gl.uniform1f(U.fm, S.mirror ? 1 : 0); gl.uniform4f(U.lc, 1, 0.33, 0.27, 0.8);
+  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  attr(0, bPos, 3, n); attr(1, bUV, 2, null); attr(2, bK, 1, null); attr(3, bG, 3, null);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bEdge);
+  gl.drawElements(gl.LINES, edgeCount, gl.UNSIGNED_SHORT, 0);
+}
+function setStatus(m) { if (m === statusMsg) return; statusMsg = m; const s = $('status'); s.textContent = m; s.hidden = !m; }
+function frame() {
+  requestAnimationFrame(frame);
+  if (!running || busy || !lm || vid.readyState < 2) return;
+  const vw = vid.videoWidth, vh = vid.videoHeight;
+  if (!vw || vid.currentTime === lastT) return;
+  lastT = vid.currentTime;
+  if (cv.width !== vw || cv.height !== vh) { cv.width = vw; cv.height = vh; }
+  let res;
+  ts = Math.max(ts + 1, performance.now());
+  try { res = lm.detectForVideo(vid, ts); } catch (e) { console.warn(e); return; }
+  const L = (res.faceLandmarks || []).filter(f => f.length >= N).sort((a, b) => a[1].x - b[1].x);
+  if (L.length !== prevCount) { prev = []; prevG = []; prevCount = L.length; }
+  const faces = L.map((f, k) => smooth(f, k, vw, vh));
+
+  gl.viewport(0, 0, vw, vh);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tVid);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  gl.useProgram(pQ); gl.uniform1f(U.qm, S.mirror ? 1 : 0); gl.uniform1i(U.qt, 0);
+  for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
+  attr(0, bQuad, 2, null);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  cv.hidden = false;
+
+  if (faces.length && !topo) buildTopo(faces[0].px);
+  if (topo && faces.length) {
+    if (S.mode === 'pair') {
+      if (faces.length >= 2) {
+        const cols = faces.slice(0, 2).map(f => sampleColors(vid, vw, vh, f.px));
+        drawFace(tVid, uvFrom(faces[1].n), faces[0].n, gain(cols[0], cols[1], 0));
+        drawFace(tVid, uvFrom(faces[0].n), faces[1].n, gain(cols[1], cols[0], 1));
+      }
+    } else if (src) {
+      faces.slice(0, wantFaces()).forEach((f, k) => drawFace(tSrc, src.uv, f.n, gain(sampleColors(vid, vw, vh, f.px), src.col, k)));
+    }
+    if (S.mesh) faces.forEach(f => drawMesh(f.n));
+  }
+
+  const now = performance.now();
+  let msg = '';
+  if (!faces.length) { if (!noFace) noFace = now; if (now - noFace > 700) msg = 'Looking for a face…'; }
+  else {
+    noFace = 0;
+    if (S.mode === 'photo' && !src) msg = 'Add a face photo to start swapping';
+    else if (S.mode === 'pair' && faces.length < 2) msg = 'Swap 2 people needs two faces in view';
+  }
+  setStatus(msg);
+  frames++;
+  if (now - fpsT >= 1000) { $('fps').textContent = 'Live · ' + Math.round(frames * 1000 / (now - fpsT)) + ' fps'; frames = 0; fpsT = now; }
+}
+requestAnimationFrame(frame);
+
+/* ---------- output ---------- */
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function snapshot() { if (cv.hidden) return; cv.toBlob(b => b ? download(b, 'live-face-swap-' + stamp() + '.png') : toast("Couldn't save the snapshot."), 'image/png'); }
+let rec = null, recT = 0, recTimer = 0;
+const recIcon = on => $('recBtn').innerHTML = on ? '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>';
+function toggleRec() {
+  if (rec) { rec.stop(); return; }
+  if (!cv.captureStream || !window.MediaRecorder) { toast("Recording isn't supported in this browser. Use Snapshot or your screen recorder."); return; }
+  const type = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const chunks = [];
+  try { rec = new MediaRecorder(cv.captureStream(30), type ? {mimeType:type, videoBitsPerSecond:6e6} : undefined); }
+  catch (e) { toast("Couldn't start recording."); rec = null; return; }
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const t = rec.mimeType || type || 'video/webm';
+    download(new Blob(chunks, {type:t}), 'live-face-swap-' + stamp() + (t.includes('mp4') ? '.mp4' : '.webm'));
+    rec = null; clearInterval(recTimer); $('recPill').hidden = true; $('recBtn').classList.remove('on'); recIcon(false);
+    $('recBtn').setAttribute('aria-label', 'Start recording');
+  };
+  rec.start(500); recT = performance.now();
+  $('recBtn').classList.add('on'); recIcon(true); $('recBtn').setAttribute('aria-label', 'Stop recording');
+  $('recPill').hidden = false; $('recPill').textContent = 'REC 0:00';
+  recTimer = setInterval(() => { const s = Math.floor((performance.now() - recT) / 1000); $('recPill').textContent = 'REC ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 500);
+}
+let wakeT;
+function streamView(on) {
+  document.body.classList.toggle('stream', on);
+  if (on) {
+    const el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    wake();
+  } else if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+}
+function wake() { document.body.classList.add('wake'); clearTimeout(wakeT); wakeT = setTimeout(() => document.body.classList.remove('wake'), 2200); }
+
+/* ---------- controls ---------- */
+const fmt = {feather: v => Math.round((v - 0.02) / 0.28 * 100) + '%', match: v => Math.round(v * 100) + '%', strength: v => Math.round(v * 100) + '%'};
+for (const k of ['feather', 'match', 'strength']) {
+  const el = $(k), out = $(k + 'V');
+  el.value = S[k]; out.textContent = fmt[k](S[k]);
+  el.addEventListener('input', () => { S[k] = +el.value; out.textContent = fmt[k](S[k]); if (k === 'feather') computeAlpha(); saveS(); });
+}
+const onToggle = {keepMouth: uploadIndex, keepEyes: uploadIndex, all: applyFaces, mirror: null, mesh: null};
+for (const k in onToggle) {
+  const el = $(k); el.checked = S[k];
+  el.addEventListener('change', () => { S[k] = el.checked; if (onToggle[k]) onToggle[k](); saveS(); });
+}
+function syncMode() {
+  for (const b of $('modeSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode));
+  $('allRow').classList.toggle('off', S.mode === 'pair');
+}
+$('modeSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-mode]'); if (!b || b.dataset.mode === S.mode) return;
+  S.mode = b.dataset.mode; syncMode(); applyFaces(); saveS();
+});
+$('faces').addEventListener('click', e => {
+  const del = e.target.closest('[data-del]'); if (del) { removeFace(del.dataset.del); return; }
+  const pick = e.target.closest('[data-id]'); if (pick) { select(pick.dataset.id).catch(err => { console.error(err); toast("Couldn't load that face."); }); return; }
+  if (e.target.closest('#addBtn')) $('photoIn').click();
+});
+$('photoIn').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; addPhotos(f); });
+$('videoIn').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) useVideo(f); });
+$('startBtn').addEventListener('click', startCamera);
+$('fileBtn').addEventListener('click', () => $('videoIn').click());
+$('flipBtn').addEventListener('click', () => { S.facing = S.facing === 'user' ? 'environment' : 'user'; saveS(); startCamera(); });
+$('snapBtn').addEventListener('click', snapshot);
+$('recBtn').addEventListener('click', toggleRec);
+$('viewBtn').addEventListener('click', () => streamView(true));
+$('exitBtn').addEventListener('click', () => streamView(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('stream')) streamView(false); });
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('stream')) document.body.classList.remove('stream'); });
+document.addEventListener('pointermove', () => { if (document.body.classList.contains('stream')) wake(); });
+document.addEventListener('pointerdown', () => { if (document.body.classList.contains('stream')) wake(); });
+
+syncMode(); renderLib();
+if (sel && lib.some(f => f.id === sel)) select(sel).catch(e => console.error(e)); else sel = null;
+}
+</script>
+</body>
+</html>
