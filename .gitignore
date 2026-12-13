@@ -3,3 +3,5 @@ models/
 __pycache__/
 faces/*
 !faces/README.txt
+skins/*
+!skins/README.txt

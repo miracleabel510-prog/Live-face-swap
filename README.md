@@ -99,13 +99,25 @@ Use `onnxruntime` instead of `onnxruntime-gpu` on a CPU or Mac, or `onnxruntime-
 - **Every angle**: the face is straightened before detection, so tilted heads keep being found. When a turned head is lost, motion tracking keeps the swap in place for up to about 3 seconds, and it fades out instead of flickering.
 - **Faster**: detection, swap and enhancer run in parallel threads, the detector only checks the area around your face, and the half-precision model is used on NVIDIA and DirectML graphics cards.
 - **Face enhancer**: GFPGAN 1.4 on a graphics card, the faster GPEN-256 on CPU, or `--enhancer gpen512` / `codeformer` / `off`.
+- **Photo per angle**: the head angle in each photo in `faces` is measured. When you turn left, right, up or down on camera, the photo taken from that angle is used, and it blends smoothly between photos. Name the photos however you like; the angle is read from the face.
+- **Skin tone**: pick one of 10 tones from the [Monk Skin Tone Scale](https://skintone.google) in the colour bar at the bottom of the preview, or use your own samples: put face or skin photos in the `skins` folder and press `U`. The face and neck are recoloured; eyes, hair and background stay as they are.
+
+```bash
+python live_swap.py --skin 7            # start with tone 7
+python live_swap.py --skin '#8d5524'    # any colour
+python live_swap.py --skin my_skin.jpg  # copy the skin tone from a photo
+```
 
 | Key | Action |
 | --- | --- |
+| `1`–`9`, `0` | skin tone 1–10 (or click a colour in the bar) |
+| `U` | next skin sample from the `skins` folder |
+| `N` | natural skin tone |
+| `-` / `+` | weaker / stronger skin tone |
 | `E` | enhancer on / off |
 | `[` / `]` | less / more enhancer strength |
 | `S` | swap on / off |
-| `D` | show the tracked face points |
+| `D` | show the tracked face points and head angle |
 | `Q` / `Esc` | quit |
 
 If it runs slowly on a CPU, try `--enhancer off` or `--detect-every 2`. See every option with `python live_swap.py --help`. A full side profile still won't look as good as a front view, because the swap model is low-resolution and was trained mostly on front-facing faces.
@@ -234,6 +246,7 @@ Check it worked with `ls /dev/video*`.
 | `requirements.txt` | Python packages for the virtual webcam |
 | `live_swap.py` | AI swap engine: better at every angle, with a face enhancer (see above) |
 | `faces/` | Put your face photos here (never uploaded to GitHub) |
+| `skins/` | Skin tone sample photos for `live_swap.py` (never uploaded to GitHub) |
 | `.nojekyll` | Makes GitHub Pages serve the files as they are |
 
 ## Privacy and responsible use
@@ -241,3 +254,7 @@ Check it worked with `ls /dev/video*`.
 Everything runs on your own device. Photos, video and recordings are never uploaded. The browser app keeps its face library in your browser's local storage (delete faces with the × button), and the virtual webcam reads photos from the `faces` folder, which `.gitignore` keeps out of GitHub.
 
 Only use faces of people who have agreed to it. Don't use face swaps to impersonate someone, deceive people or harass anyone, and follow the laws where you live.
+
+## Credits
+
+The 10 skin tones in `live_swap.py` are the [Monk Skin Tone Scale](https://skintone.google) by Ellis Monk with Google, used under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) licence.
