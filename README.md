@@ -85,6 +85,31 @@ Start `./livecam.sh` before you open the page or app. If it was already open, re
 
 Stop it with `Q` in the preview window or `Ctrl+C` in the terminal.
 
+## AI swap engine: better at every angle (`live_swap.py`)
+
+`live_swap.py` is a second engine that uses an AI face swapper (insightface `inswapper_128`) in a preview window. It keeps the swap on when you tilt or turn your head, and has a face enhancer. It runs on Windows, macOS and Linux and works best with an NVIDIA graphics card.
+
+```bash
+pip install insightface onnx opencv-python numpy onnxruntime-gpu
+python live_swap.py
+```
+
+Use `onnxruntime` instead of `onnxruntime-gpu` on a CPU or Mac, or `onnxruntime-directml` on Windows with an AMD or Intel graphics card. Put 3 to 5 photos of the face in `faces`: front, left and right three-quarter views, and slightly up and down. The models download into `models` on the first run.
+
+- **Every angle**: the face is straightened before detection, so tilted heads keep being found. When a turned head is lost, motion tracking keeps the swap in place for up to about 3 seconds, and it fades out instead of flickering.
+- **Faster**: detection, swap and enhancer run in parallel threads, the detector only checks the area around your face, and the half-precision model is used on NVIDIA and DirectML graphics cards.
+- **Face enhancer**: GFPGAN 1.4 on a graphics card, the faster GPEN-256 on CPU, or `--enhancer gpen512` / `codeformer` / `off`.
+
+| Key | Action |
+| --- | --- |
+| `E` | enhancer on / off |
+| `[` / `]` | less / more enhancer strength |
+| `S` | swap on / off |
+| `D` | show the tracked face points |
+| `Q` / `Esc` | quit |
+
+If it runs slowly on a CPU, try `--enhancer off` or `--detect-every 2`. See every option with `python live_swap.py --help`. A full side profile still won't look as good as a front view, because the swap model is low-resolution and was trained mostly on front-facing faces.
+
 ## Features
 
 - **Real-time swap** from your webcam, about 30 fps on a normal laptop
@@ -207,6 +232,7 @@ Check it worked with `ls /dev/video*`.
 | `livecam.sh` | Creates the virtual cameras and starts `livecam.py` |
 | `install.sh` | One-time setup for the virtual webcam |
 | `requirements.txt` | Python packages for the virtual webcam |
+| `live_swap.py` | AI swap engine: better at every angle, with a face enhancer (see above) |
 | `faces/` | Put your face photos here (never uploaded to GitHub) |
 | `.nojekyll` | Makes GitHub Pages serve the files as they are |
 
