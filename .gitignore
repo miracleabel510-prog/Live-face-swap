@@ -1,4 +1,5 @@
 .venv/
+.venv-swap/
 models/
 __pycache__/
 faces/*
