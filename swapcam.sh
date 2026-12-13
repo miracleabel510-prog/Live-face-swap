@@ -19,11 +19,13 @@ else
   exit 1
 fi
 
-for cmd in ffmpeg modprobe; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    echo "$cmd is needed: sudo apt install -y ffmpeg v4l2loopback-dkms v4l2loopback-utils"; exit 1
-  fi
-done
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "ffmpeg is needed: sudo apt install -y ffmpeg"; exit 1
+fi
+# modprobe sits in /usr/sbin, which isn't on a normal user's PATH on Debian; sudo finds it
+if ! command -v modprobe >/dev/null 2>&1 && [ ! -x /usr/sbin/modprobe ] && [ ! -x /sbin/modprobe ]; then
+  echo "modprobe is missing: sudo apt install -y kmod"; exit 1
+fi
 
 label() { cat "/sys/class/video4linux/video$1/name" 2>/dev/null; }
 
