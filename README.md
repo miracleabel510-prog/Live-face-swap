@@ -1,27 +1,105 @@
 # Live Face Swap
 
-Put any face on yours in real time, right in your browser. Add a photo, start your camera, and that face follows yours as you blink, talk and turn. Nothing to install, no account, and no photo or video ever leaves your device.
+Put any face on yours in real time. Add a photo, start your camera, and that face follows yours as you blink, talk and turn. No photo or video ever leaves your device.
 
-**Live demo:** https://miracleabel510-prog.github.io/Live-face-swap/
+It comes in two forms:
+
+- **Virtual webcam for Kali Linux**: adds a camera called **"Live Face Swap"** that you can pick in Chrome, Firefox, webcam test sites, Zoom, Meet, Discord and OBS, just like any other webcam. See [Use it as a webcam](#use-it-as-a-webcam-in-any-browser-or-app-kali-linux).
+- **Browser app**: open a page and swap, nothing to install.
+
+**Live demo of the browser app:** https://miracleabel510-prog.github.io/Live-face-swap/
 (works once GitHub Pages is switched on, see [Put it online](#put-it-online-github-pages))
+
+### Live swap, not AI-generated video
+
+The swap happens live, frame by frame. A small tracking model finds 468 points on your face, and the real pixels of your photo are warped onto those points about 30 times a second. Nothing is generated or rendered offline, so there's no waiting and no upload.
+
+It swaps the **face** (forehead to chin, cheek to cheek). Your hair, head shape, neck and body stay your own: changing the whole body realistically in real time isn't possible with this live method.
+
+## Use it as a webcam in any browser or app (Kali Linux)
+
+This runs your real webcam through the swap and sends the result to a virtual camera:
+
+| Camera name you'll see | What it shows |
+| --- | --- |
+| **Live Face Swap** | your webcam with the face swapped |
+| **Original Webcam** | your plain webcam, so other apps and browsers can still use your camera while the swap runs |
+
+### 1. Install (once)
+
+```bash
+git clone https://github.com/miracleabel510-prog/Live-face-swap.git
+cd Live-face-swap
+chmod +x install.sh livecam.sh run.sh
+./install.sh
+```
+
+This installs `v4l2loopback` (the Linux virtual camera driver), `ffmpeg`, a Python environment with MediaPipe and OpenCV, and the face model.
+
+### 2. Add face photos
+
+Put one or more clear, front-facing photos (jpg or png) in the **`faces`** folder.
+
+### 3. Start the virtual camera
+
+```bash
+./livecam.sh
+```
+
+A preview window opens and the terminal shows `Virtual camera ready: 'Live Face Swap' on /dev/video10`.
+
+### 4. Pick it in your browser or app
+
+- **Chrome / Firefox**: on the site's camera menu, or in Settings → Privacy and security → Site settings → Camera, choose **Live Face Swap**.
+- **Webcam test**: open a webcam test site such as https://webcamtests.com, choose **Live Face Swap**, and you'll see the swapped face.
+- **Zoom / Meet / Teams / Discord / OBS**: choose **Live Face Swap** as the camera.
+
+Start `./livecam.sh` before you open the page or app. If it was already open, refresh it so the new camera appears in the list.
+
+### Keys in the preview window
+
+| Key | Action |
+| --- | --- |
+| `N` / `P` | next / previous face photo |
+| `R` | reload the faces folder after adding photos |
+| `S` | swap 2 people in the picture |
+| `M` | keep my mouth on / off |
+| `E` | keep my eyes on / off |
+| `+` / `-` | more / less skin match |
+| `Space` | pause the swap (sends your real face) |
+| `Q` / `Esc` | quit |
+
+### Useful options
+
+```bash
+./livecam.sh --faces ~/Pictures/face.jpg   # use one photo from anywhere
+./livecam.sh --camera /dev/video2          # pick a different real webcam
+./livecam.sh --width 640 --height 480      # faster on slower computers
+./livecam.sh --max-faces 2                 # put the photo on 2 people
+./livecam.sh --pair                        # start in swap-2-people mode
+./livecam.sh --keep-eyes --match 0.9       # your real eyes, stronger skin match
+./livecam.sh --mirror                      # mirror the camera picture
+./livecam.sh --no-preview                  # no preview window
+./livecam.sh --help                        # every option
+```
+
+Stop it with `Q` in the preview window or `Ctrl+C` in the terminal.
 
 ## Features
 
 - **Real-time swap** from your webcam, about 30 fps on a normal laptop
-- **Face library**: add as many photos as you like and switch between them instantly; they are saved in your browser
+- **Virtual webcam** on Linux that every browser and app can choose
+- **Shared camera**: other apps keep working while the swap is running
+- **Face library**: add as many photos as you like and switch between them instantly
 - **Swap 2 people**: two people in front of the camera trade faces
 - **Skin match**: adjusts the photo's skin tone and lighting to match yours
 - **Edge blend** and **Strength** sliders for a natural or subtle look
 - **Keep my mouth**: your real teeth and tongue show when you talk
 - **Keep my eyes**: your real eyes and gaze show through
 - **Every face in view**: put the photo on up to 4 people at once
-- **Snapshot** (PNG) and **Record** (MP4 or WebM)
-- **Stream view**: hides all controls for OBS, Zoom, Meet, Discord or Twitch
-- **Front/back camera** switch on phones
-- **Use a video file** instead of a camera
-- **Tracking mesh** overlay to see the face tracking
+- Browser app extras: **Snapshot** (PNG), **Record** (MP4 or WebM), **Stream view**, **front/back camera** switch on phones, **use a video file** instead of a camera, and a **tracking mesh** overlay
 
-## Quick start
+## Browser app: quick start
 
 The camera only works on pages served over `https://` or from `localhost`, so don't just double-click `index.html`. Pick one of these:
 
@@ -59,7 +137,7 @@ Use the [live demo](https://miracleabel510-prog.github.io/Live-face-swap/) link.
 3. Choose branch **main** and folder **/ (root)**, then **Save**.
 4. After a minute or two the app is live at **https://miracleabel510-prog.github.io/Live-face-swap/**.
 
-## How to use
+## Browser app: how to use
 
 1. **Add photo**: pick a clear, front-facing photo with even light. The face is found automatically and saved to your library.
 2. **Start camera** and allow access.
@@ -67,13 +145,7 @@ Use the [live demo](https://miracleabel510-prog.github.io/Live-face-swap/) link.
 4. Fine-tune with **Edge blend**, **Skin match** and **Strength**.
 5. Use the round buttons on the video to switch camera, take a snapshot, record, or open stream view.
 
-## Use it as a camera in Zoom, Meet, Discord or Twitch
-
-1. Install OBS. On Kali: `sudo apt install obs-studio v4l2loopback-dkms`
-2. Start Live Face Swap and click the **stream view** button (the four corners).
-3. In OBS, add a **Window Capture** of the browser window.
-4. Click **Start Virtual Camera** in OBS.
-5. In your call or streaming app, choose **OBS Virtual Camera** as the camera.
+On Windows or macOS, where the Linux virtual webcam isn't available, you can still send the browser app to a call: install OBS, add a **Window Capture** of the browser in stream view, click **Start Virtual Camera**, and choose **OBS Virtual Camera** in your call app.
 
 ## Kali in VirtualBox or VMware
 
@@ -86,11 +158,12 @@ Check it worked with `ls /dev/video*`.
 
 ## How it works
 
-1. **Tracking**: [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds 468 3D points on each face, every frame, in the browser.
+1. **Tracking**: [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) finds 468 3D points on each face, every frame, on your own computer.
 2. **Mesh**: the points on the photo are joined into a mesh of about 900 triangles (Delaunay triangulation).
-3. **Warp**: each frame, WebGL draws the photo's triangles onto the matching points on your face. Depth testing keeps the near side of the face on top when you turn your head.
+3. **Warp**: each frame, the photo's triangles are drawn onto the matching points on your face (WebGL in the browser app, OpenCV in the virtual webcam). Nearer triangles are drawn on top, so the face holds together when you turn your head.
 4. **Skin match**: the app compares the blurred colour at every point on both faces and shifts the photo's colours to match your skin and lighting.
 5. **Blend**: the swapped face fades out towards the face outline so the edges disappear. Mouth and eye openings can be cut out so your real ones show through.
+6. **Virtual webcam**: on Linux, `v4l2loopback` creates the "Live Face Swap" and "Original Webcam" cameras, and `ffmpeg` streams the finished frames into them. Any number of apps can read them at once.
 
 ## Tips for best results
 
@@ -110,24 +183,34 @@ Check it worked with `ls /dev/video*`.
 | Low frame rate | Close other tabs, use Chrome or Edge, and make sure hardware acceleration is on in the browser settings. |
 | No camera found in Kali VM | Pass the webcam through to the VM (see above) and check `ls /dev/video*`. |
 | Port is busy | Run `./run.sh 8800` to use another port. |
+| "Live Face Swap" isn't in the camera list | Start `./livecam.sh` first, then refresh the page or restart the app. Check it exists with `v4l2-ctl --list-devices`. |
+| "Couldn't load v4l2loopback" | Your kernel was updated without its headers. Run `sudo apt full-upgrade -y && sudo reboot`, then `./install.sh` and `./livecam.sh` again. Secure Boot can also block the driver: turn it off or sign the module. |
+| "Another app is holding the virtual camera driver" | Close OBS (its virtual camera uses the same driver) or any app using a virtual camera, then run `./livecam.sh` again. |
+| Other apps say the camera is busy | While the swap runs, choose **Original Webcam** in those apps instead of your real webcam. |
+| "No usable face photos found" | Put a clear, front-facing jpg or png in the `faces` folder, or use `--faces /path/to/photo.jpg`. |
+| Virtual webcam is slow | Use `--width 640 --height 480`, and close other heavy apps. |
 
 ## Requirements
 
-- A recent Chrome, Edge, Firefox or Safari with WebGL
-- A webcam, or a video file
-- Internet on first load, to download the face tracker
-- Python 3, only for running it locally
+- Browser app: a recent Chrome, Edge, Firefox or Safari with WebGL, and internet on first load to download the face tracker
+- Virtual webcam: Kali Linux, Debian or Ubuntu on a 64-bit PC, Python 3.9 or newer, and `sudo` access for the one-time install
+- A webcam (or a video file)
 
 ## Project files
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The whole app: interface, face tracking, WebGL swap, recording |
-| `run.sh` | Starts a local server and opens the app (Linux, Kali) |
+| `index.html` | The browser app: interface, face tracking, WebGL swap, recording |
+| `run.sh` | Starts the browser app on a local server and opens it (Linux, Kali) |
+| `livecam.py` | The virtual webcam program: webcam in, swapped face out to "Live Face Swap" |
+| `livecam.sh` | Creates the virtual cameras and starts `livecam.py` |
+| `install.sh` | One-time setup for the virtual webcam |
+| `requirements.txt` | Python packages for the virtual webcam |
+| `faces/` | Put your face photos here (never uploaded to GitHub) |
 | `.nojekyll` | Makes GitHub Pages serve the files as they are |
 
 ## Privacy and responsible use
 
-Everything runs in your browser. Photos, video and recordings stay on your device and are never uploaded. Your face library is kept in your browser's local storage, and you can delete faces at any time with the × button.
+Everything runs on your own device. Photos, video and recordings are never uploaded. The browser app keeps its face library in your browser's local storage (delete faces with the × button), and the virtual webcam reads photos from the `faces` folder, which `.gitignore` keeps out of GitHub.
 
 Only use faces of people who have agreed to it. Don't use face swaps to impersonate someone, deceive people or harass anyone, and follow the laws where you live.
