@@ -89,12 +89,16 @@ Stop it with `Q` in the preview window or `Ctrl+C` in the terminal.
 
 `live_swap.py` is a second engine that uses an AI face swapper (insightface `inswapper_128`) in a preview window. It keeps the swap on when you tilt or turn your head, and has a face enhancer. It runs on Windows, macOS and Linux and works best with an NVIDIA graphics card.
 
+On Kali, Debian or Ubuntu (one-time setup; `insightface` is compiled during install, so it needs build tools):
+
 ```bash
-pip install insightface onnx opencv-python numpy onnxruntime-gpu mediapipe
-python live_swap.py
+sudo apt install -y build-essential python3-dev python3-venv ffmpeg v4l2loopback-dkms v4l2loopback-utils
+python3 -m venv .venv-swap
+.venv-swap/bin/pip install insightface onnx opencv-python numpy onnxruntime mediapipe
+.venv-swap/bin/python live_swap.py
 ```
 
-Use `onnxruntime` instead of `onnxruntime-gpu` on a CPU or Mac, or `onnxruntime-directml` on Windows with an AMD or Intel graphics card. Put 3 to 5 photos of the face in `faces`: front, left and right three-quarter views, and slightly up and down. The models download into `models` on the first run.
+On Windows or macOS: `pip install insightface onnx opencv-python numpy onnxruntime mediapipe`, then `python live_swap.py` (Windows needs Microsoft's C++ Build Tools for `insightface`). Use `onnxruntime-gpu` instead of `onnxruntime-gpu` on a CPU or Mac, or `onnxruntime-directml` on Windows with an AMD or Intel graphics card. Put 3 to 5 photos of the face in `faces`: front, left and right three-quarter views, and slightly up and down. The models download into `models` on the first run.
 
 - **Every angle**: the face is straightened before detection, so tilted heads keep being found. When a turned head is lost, motion tracking keeps the swap in place for up to about 3 seconds, and it fades out instead of flickering.
 - **Faster**: detection, swap and enhancer run in parallel threads, the detector only checks the area around your face, and the half-precision model is used on NVIDIA and DirectML graphics cards.
@@ -122,6 +126,20 @@ python live_swap.py --skin my_skin.jpg  # copy the skin tone from a photo
 | `S` | swap on / off |
 | `D` | show the tracked face points and head angle |
 | `Q` / `Esc` | quit |
+
+### Use the AI swap as a webcam
+
+**Kali / Linux:** start it with
+
+```bash
+./swapcam.sh
+```
+
+It creates the **Live Face Swap** and **Original Webcam** cameras (it asks for your password the first time), then starts `live_swap.py`. Pick **Live Face Swap** as the camera in Chrome, Firefox, Zoom, Meet, Teams, Discord or OBS; refresh the page if it was already open. Options go on the end, e.g. `./swapcam.sh --enhancer off --skin 6`. If `./livecam.sh` is running, stop it first: both use the same two cameras.
+
+**Windows / macOS:** install [OBS Studio](https://obsproject.com), click **Start Virtual Camera** in it once and close OBS, then `pip install pyvirtualcam` and run `python live_swap.py --vcam`. Pick **OBS Virtual Camera** in your app.
+
+The camera picture has a small **AI face swap** tag in the corner, so viewers can tell; `--no-label` removes it.
 
 If it runs slowly on a CPU, try `--enhancer off` or `--detect-every 2`. See every option with `python live_swap.py --help`. A full side profile still won't look as good as a front view, because the swap model is low-resolution and was trained mostly on front-facing faces.
 
@@ -245,6 +263,7 @@ Check it worked with `ls /dev/video*`.
 | `run.sh` | Starts the browser app on a local server and opens it (Linux, Kali) |
 | `livecam.py` | The virtual webcam program: webcam in, swapped face out to "Live Face Swap" |
 | `livecam.sh` | Creates the virtual cameras and starts `livecam.py` |
+| `swapcam.sh` | Creates the virtual cameras and starts `live_swap.py` (the AI swap engine) |
 | `install.sh` | One-time setup for the virtual webcam |
 | `requirements.txt` | Python packages for the virtual webcam |
 | `live_swap.py` | AI swap engine: better at every angle, with a face enhancer (see above) |

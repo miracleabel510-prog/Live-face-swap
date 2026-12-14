@@ -24,6 +24,10 @@ What this version does
   * Eye and hair colour: your eye colour and hair colour change to the
     ones in the source photos (hair needs: pip install mediapipe). The
     hairstyle itself stays yours.
+  * Virtual camera: --vcam shows the result as a camera called "Live Face
+    Swap" that browsers, Zoom, Meet and Discord can pick (Linux: start with
+    ./swapcam.sh; Windows / macOS: OBS Studio + pip install pyvirtualcam).
+    A small "AI face swap" tag is shown in the corner (--no-label removes it).
 
 Setup
   pip install insightface onnx opencv-python numpy onnxruntime-gpu mediapipe
@@ -43,6 +47,8 @@ import glob
 import math
 import os
 import queue
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -966,6 +972,71 @@ class Camera:
         self.cap.release()
 
 
+class VirtualCamera:
+    """Sends frames to a virtual camera that browsers and video-call apps can pick.
+    Linux: a v4l2loopback device (./swapcam.sh creates it), fed through ffmpeg.
+    Windows / macOS: the OBS Virtual Camera, through pyvirtualcam."""
+
+    FFMPEG_OUT = ["-f", "v4l2", "-pix_fmt", "yuv420p"]   # how ffmpeg writes to the device
+
+    def __init__(self, device, w, h, fps=30):
+        self.w, self.h, self.cam, self.p = w, h, None, None
+        if sys.platform.startswith("linux") and device != "obs":
+            ff = shutil.which("ffmpeg")
+            if not ff:
+                sys.exit("The virtual camera needs ffmpeg: sudo apt install ffmpeg")
+            if not os.path.exists(device):
+                sys.exit(f"{device} doesn't exist. Start with ./swapcam.sh, which creates the virtual cameras.")
+            self.p = subprocess.Popen([ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "rawvideo",
+                                       "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
+                                       *self.FFMPEG_OUT, device], stdin=subprocess.PIPE)
+            self.name = device
+        else:
+            try:
+                import pyvirtualcam
+            except ImportError:
+                sys.exit("The virtual camera needs: pip install pyvirtualcam   (and OBS Studio installed)")
+            try:
+                self.cam = pyvirtualcam.Camera(w, h, fps, fmt=pyvirtualcam.PixelFormat.RGB)
+            except Exception as e:
+                sys.exit(f"Couldn't start the OBS Virtual Camera ({e}).\n"
+                         "Install OBS Studio, click 'Start Virtual Camera' in it once, close OBS, then try again.")
+            self.name = self.cam.device
+
+    def send(self, frame):
+        """Returns False if the virtual camera has stopped."""
+        if frame.shape[1] != self.w or frame.shape[0] != self.h:
+            frame = cv2.resize(frame, (self.w, self.h))
+        if self.cam is not None:
+            self.cam.send(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            return True
+        if self.p.poll() is not None:
+            return False
+        try:
+            self.p.stdin.write(np.ascontiguousarray(frame).tobytes())
+            self.p.stdin.flush()
+            return True
+        except (BrokenPipeError, ValueError, OSError):
+            return False
+
+    def close(self):
+        if self.cam is not None:
+            self.cam.close()
+            return
+        try:
+            self.p.stdin.close()
+            self.p.wait(timeout=3)
+        except Exception:
+            self.p.kill()
+
+
+def draw_tag(img, text="AI face swap"):
+    """Small tag in the bottom-right corner so viewers know the picture is a face swap."""
+    scale = max(0.45, img.shape[1] / 2400)
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, 1)
+    put_label(img, text, (img.shape[1] - tw - 14, img.shape[0] - 12), scale)
+
+
 # --------------------------------------------------------------------------- main
 def parse_args(argv):
     faces = os.path.join(HERE, "faces")
@@ -999,6 +1070,13 @@ def parse_args(argv):
     ap.add_argument("--hair-every", type=int, default=2, help="find the hair every N frames (default 2)")
     ap.add_argument("--no-pose-match", dest="pose_match", action="store_false",
                     help="mix all source photos the same way instead of using the one taken from your head angle")
+    ap.add_argument("--vcam", nargs="?", const="auto", metavar="DEVICE",
+                    help="also send the result to a virtual camera: on Linux a v4l2loopback device "
+                         "(default /dev/video10, see ./swapcam.sh); on Windows / macOS the OBS Virtual Camera")
+    ap.add_argument("--share-device", metavar="DEVICE",
+                    help="Linux: also send your plain webcam to this virtual camera, so other apps can still use it")
+    ap.add_argument("--no-label", dest="label", action="store_false",
+                    help="don't put the small 'AI face swap' tag on the virtual camera picture")
     ap.add_argument("--cpu", action="store_true", help="don't use the GPU")
     ap.add_argument("--mirror", action="store_true", help="mirror the preview")
     ap.add_argument("--no-preview", dest="preview", action="store_false", help="no window; print the FPS instead")
@@ -1008,6 +1086,8 @@ def parse_args(argv):
     args.track_size = max(64, round(args.track_size / 32) * 32)
     args.blend = min(max(args.blend, 0.0), 1.0)
     args.skin_strength = min(max(args.skin_strength, 0.0), 1.0)
+    if args.vcam == "auto":
+        args.vcam = "/dev/video10" if sys.platform.startswith("linux") else "obs"
     return args
 
 
@@ -1117,6 +1197,29 @@ def main(argv=None):
         enhancer.enhance(dummy, kps.astype(np.float32))
 
     cam = Camera(args.camera, args.width, args.height)
+    vcam = share = None
+    if args.vcam or args.share_device:
+        first, t_wait = None, time.monotonic()
+        while first is None and time.monotonic() - t_wait < 10:
+            first, _ = cam.read()
+        if first is None:
+            cam.release()
+            sys.exit(f"The camera {args.camera} didn't send a picture. Close other apps using it and try again.")
+        fh, fw = first.shape[:2]
+        try:
+            if args.vcam:
+                vcam = VirtualCamera(args.vcam, fw, fh)
+                log(f"Virtual camera ready: {vcam.name} ({fw}x{fh}). Pick \"Live Face Swap\" in your browser or app "
+                    "(refresh the page if it was already open).")
+            if args.share_device:
+                if sys.platform.startswith("linux"):
+                    share = VirtualCamera(args.share_device, fw, fh)
+                    log(f"Your plain webcam is shared on {share.name}, so other apps can still use it.")
+                else:
+                    log("--share-device only works on Linux; ignoring it.")
+        except SystemExit:
+            cam.release()
+            raise
     state = {"swap": True, "enhance": enhancer is not None, "debug": False, "eyes": eyes is not None,
              "hair": hair is not None}
     stop, errors = threading.Event(), []
@@ -1151,6 +1254,8 @@ def main(argv=None):
         while not stop.is_set():
             frame, t = cam.read()
             if frame is not None:
+                if share is not None:
+                    share.send(frame)                     # the plain picture, before anything changes it
                 put(q_det, (frame, tracker.step(frame, t)))
 
     def swap_stage():                                     # thread 2: swap
@@ -1203,6 +1308,14 @@ def main(argv=None):
             if (track is not None and state["swap"] and state["enhance"] and enhancer is not None
                     and track.alpha > 0.01):
                 enhancer.enhance(frame, track.kps, track.alpha)
+            if vcam is not None:
+                out = frame
+                if args.label:
+                    out = frame.copy()
+                    draw_tag(out)
+                if not vcam.send(out):
+                    log(f"The virtual camera {vcam.name} stopped. Start it again with ./swapcam.sh.")
+                    break
             count, total = count + 1, total + 1
             now = time.monotonic()
             if now - t0 >= 1.0:
@@ -1229,6 +1342,8 @@ def main(argv=None):
             pic += f" | {'+'.join(feats)} from photo" if feats else ""
             draw_status(view, f"{fps:4.1f} FPS | swap {'on' if state['swap'] else 'off'}{pic} | enhancer {enh} | {face}")
             boxes = draw_palette(view, skin)
+            if vcam is not None and args.label:
+                draw_tag(view)
             cv2.imshow(win, view)
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
@@ -1272,6 +1387,9 @@ def main(argv=None):
         for th in threads:
             th.join(timeout=2)
         cam.release()
+        for sink in (vcam, share):
+            if sink is not None:
+                sink.close()
         if preview:
             cv2.destroyAllWindows()
     if errors:
